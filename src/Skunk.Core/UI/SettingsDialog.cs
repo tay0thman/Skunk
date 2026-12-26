@@ -10,7 +10,7 @@ using Skunk.Service;
 
 namespace Skunk.UI
 {
-    /// <summary>Skunk settings: annotation scale (view scale), plan cut, behaviour, aliases, start-up.</summary>
+    /// <summary>Skunk settings: annotation scale (view scale), plan cut, behaviour, aliases.</summary>
     public sealed class SettingsDialog : Dialog<bool>
     {
         static readonly (string Label, double Scale)[] ImperialScales =
@@ -35,7 +35,8 @@ namespace Skunk.UI
         readonly Label _aliasNote = EtoKit.Note("");
         readonly CheckBox _dimsLayer = new CheckBox { Text = "Put new Rhino dimensions and leaders on an " + Skunk.Core.Keys.RootLayer + " sublayer" };
         readonly TextBox _dimsName = new TextBox();
-        readonly CheckBox _startWithRhino = new CheckBox { Text = "Start Skunk with Rhino" };
+        readonly CheckBox _startupCommand = new CheckBox { Text = "Run the Skunk command when Rhino starts" };
+        readonly bool _hasStartupCommand;
 
         public static void Show(RhinoDoc doc)
         {
@@ -52,6 +53,7 @@ namespace Skunk.UI
             Padding = new Padding(10);
             EtoKit.Style(this);
 
+            _hasStartupCommand = HasStartupCommand();
             var aliases = new Button { Text = "Add Skunk's aliases (" + string.Join(", ", KeyboardAliases.Defaults.Select(a => a.Alias)) + ")" };
             aliases.Click += (s, e) => AddDefaultAliases();
             var editAliases = new Button { Text = "Edit aliases..." };
@@ -97,10 +99,7 @@ namespace Skunk.UI
                             EtoKit.Buttons(moveDims)),
                         Group("Site points", _markers, _origin, EtoKit.Row("Marker size (pixels)", _markerSize, 140)),
                         Group("Keyboard aliases", _aliasNote, EtoKit.Buttons(aliases, editAliases)),
-                        Group("Start with Rhino", _startWithRhino,
-                            EtoKit.Note("Loads Skunk when Rhino starts, so elements stay in sync from the first moment and a new version's " +
-                                        "toolbar buttons appear at once. This puts the Skunk command in Rhino's Options > General > Command Lists; " +
-                                        "your other startup commands stay as they are.")),
+                        StartupGroup(),
                         Group("About", new Label { Text = SkunkInfo.Title + " - project coordinates, levels and spot annotations for Rhino 9" },
                             EtoKit.Note("Engine: " + engine)),
                         EtoKit.Buttons(ok, cancel),
@@ -108,6 +107,29 @@ namespace Skunk.UI
                 },
             };
             LoadValues();
+        }
+
+        /// <summary>The Skunk command an earlier version put in Rhino's startup commands; nothing when it is not there.</summary>
+        Control StartupGroup()
+        {
+            if (!_hasStartupCommand)
+                return null;
+            return Group("Start with Rhino", _startupCommand,
+                EtoKit.Note("No longer needed: Skunk loads with Rhino by itself. An earlier version added this command; untick to take it out of " +
+                            "Rhino's Options > General > Command Lists. Your other startup commands stay as they are."));
+        }
+
+        static bool HasStartupCommand()
+        {
+            try
+            {
+                return StartWithRhino.IsOn(new RhinoStartupStore());
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("startup commands: " + ex.Message);
+                return false;
+            }
         }
 
         static Control Group(string title, params Control[] items)
@@ -143,15 +165,7 @@ namespace Skunk.UI
             _verbose.Checked = Log.Verbose;
             _dimsLayer.Checked = s.DimensionsOnSkunkLayer;
             _dimsName.Text = DimensionLayer.LayerName(s.DimensionsLayer);
-            try
-            {
-                _startWithRhino.Checked = StartWithRhino.IsOn(new RhinoStartupStore());
-            }
-            catch (Exception ex)
-            {
-                _startWithRhino.Enabled = false;
-                Log.Debug("startup commands: " + ex.Message);
-            }
+            _startupCommand.Checked = _hasStartupCommand;
             ShowAliases();
         }
 
@@ -219,14 +233,12 @@ namespace Skunk.UI
             s.DimensionsOnSkunkLayer = _dimsLayer.Checked == true;
             s.DimensionsLayer = DimensionLayer.LayerName(_dimsName.Text);
             Log.Verbose = _verbose.Checked == true;
-            if (_startWithRhino.Enabled)
+            if (_hasStartupCommand && _startupCommand.Checked != true)
             {
                 try
                 {
-                    if (StartWithRhino.Set(new RhinoStartupStore(), _startWithRhino.Checked == true))
-                        Log.Info(_startWithRhino.Checked == true
-                            ? "Skunk will start with Rhino (added to Options > General > Command Lists)."
-                            : "Skunk no longer starts with Rhino (removed from Options > General > Command Lists).");
+                    if (StartWithRhino.Set(new RhinoStartupStore(), false))
+                        Log.Info("the Skunk command is out of Rhino's startup commands; Skunk still loads with Rhino.");
                 }
                 catch (Exception ex)
                 {

@@ -169,7 +169,16 @@ namespace Skunk.Elements
             if (obj == null || !(obj.Geometry is ClippingPlaneSurface cps))
                 return false;
             var data = ElementIO.Read<PlanCutData>(obj);
-            var level = data == null ? null : LevelElement.Info(ctx.Doc, ElementIO.Find(ctx.Doc, data.Level), ctx.Types);
+            var levelObj = data == null ? null : ElementIO.Find(ctx.Doc, data.Level);
+            if (data != null && data.Level != Guid.Empty && levelObj == null)
+            {
+                // its level was deleted: a cut at no level would go on hiding the model above a height nothing names
+                bool gone = ctx.Doc.Objects.Delete(obj, true, true);
+                if (gone)
+                    ctx.Modified++;
+                return gone;
+            }
+            var level = LevelElement.Info(ctx.Doc, levelObj, ctx.Types);
             if (level == null)
                 return false;
             Build(ctx, level, out Plane plane, out double du, out double dv, out double depth);

@@ -5,33 +5,31 @@ you can model with and print.
 
 ## Download and install
 
-**Also available in Rhino's native Package Manager.** In Rhino 9, run `PackageManager`,
-search for **Skunk**, select version **1.6.6**, and click **Install**. Restart Rhino,
-then run `Skunk`.
+**From Rhino's Package Manager (recommended).** In Rhino 9, run `PackageManager`, search for **Skunk**, select
+version **1.7.0** and click **Install**. Restart Rhino.
 
-**[Download Skunk 1.6.6 for Rhino 9 on Windows (.yak)](https://github.com/tay0thman/Skunk/releases/download/v1.6.6/skunk-1.6.6-rh9_0-win.yak)**
-
-The package is publicly downloadable without a GitHub account. See
-[all releases](https://github.com/tay0thman/Skunk/releases) for release notes and SHA-256 checksums.
-
-1. Download the `.yak` package above. It contains the compiled Skunk plug-in and toolbar.
-2. Drag the downloaded file onto Rhino 9 and complete the installation, then restart Rhino.
-3. Run `Skunk` once to load the toolbar and check the installed version. Skunk writes its toolbar file into its
-   package folder (`%APPDATA%\McNeel\Rhinoceros\packages\9.0\Skunk\Skunk.rui`) and Rhino opens it at every start
-   like a toolbar file of your own, so the Skunk toolbar stays where you dock it - a tab in a toolbar of your own
-   too - after restarts and package updates. A new version rewrites it only when its buttons changed. In
-   `SkSettings`, **Start Skunk with Rhino** loads
-   Skunk with Rhino, so elements stay in sync from the first moment.
-
-If you prefer the command line, [Yak supports installing a local package](https://developer.rhino3d.com/guides/yak/yak-cli-reference/#install):
+**[Or download Skunk 1.7.0 for Rhino 9 on Windows (.yak)](https://files.mcneel.com/yak/packages/Skunk-1.7.0-rh9_0-win.yak)**
+and drag the file onto Rhino 9, then restart Rhino. From the command line,
+[Yak installs it too](https://developer.rhino3d.com/guides/yak/yak-cli-reference/#install):
 
 ```powershell
-& "C:\Program Files\Rhino 9\System\Yak.exe" install "C:\path\to\skunk-1.6.6-rh9_0-win.yak"
+& "C:\Program Files\Rhino 9\System\Yak.exe" install skunk
 ```
 
-Requires Rhino 9 for Windows. Install only one Skunk build: the compiled plug-in and
-Script Editor build share a plug-in ID. The download above is the compiled build, which
-starts its update service when Rhino starts. For building from source, see [Install / build](#install--build).
+Requires Rhino 9 for Windows. Skunk loads when Rhino starts, so its elements stay in sync and its toolbar is there
+from the first moment; `Skunk` reports the installed version. Skunk writes its toolbar file into its package folder
+(`%APPDATA%\McNeel\Rhinoceros\packages\9.0\Skunk\Skunk.rui`) and Rhino opens it at every start like a toolbar file
+of your own, so the Skunk toolbar stays where you dock it - a tab in a toolbar of your own too - after restarts and
+package updates. A new version rewrites it only when its buttons changed.
+
+**Updating from 1.6.7 or earlier.** Install 1.7.0 from the Package Manager and restart Rhino: it replaces the older
+package, and your models, settings, aliases and toolbar carry over. Up to 1.6.7 the Package Manager's Skunk was a
+Script Editor build, which started with the first Skunk command; since 1.7.0 Skunk is one compiled plug-in. If you had
+added `_Skunk` to the commands Rhino runs at start-up, it is no longer needed: untick it under *Start with Rhino* in
+`SkSettings`.
+
+Earlier versions are on the [releases page](https://github.com/tay0thman/Skunk/releases). To build Skunk yourself, see
+[Build from source](#build-from-source).
 
 ## Features
 
@@ -67,89 +65,41 @@ Rhino annotation. Skunk's event service keeps each one up to date **whenever it 
 
 Icon sheet (both themes): [docs/icons-preview.html](docs/icons-preview.html).
 
-## Install / build
+## Build from source
 
-Skunk ships two ways, built from the same sources, with the same commands, toolbar and plug-in id.
-**Install one or the other, never both** (Rhino loads only one plug-in with a given id). Publish to
-the Yak server from one channel only.
+Skunk is one compiled Rhino plug-in, `Skunk.rhp`: the engine (`src/Skunk.Core`), the command classes, the icons and the
+toolbar are all in it. It compiles against RhinoCommon 9.0.26300.9401 (NuGet), so use Rhino 9 at that build or newer.
+You need the .NET 8 SDK or newer, Rhino 9 (its `Yak.exe` makes the package), and Python 3 with Pillow when you change
+the command list or the icons. Build output is not in Git.
 
-| | Script Editor project (the deliverable) | Compiled, always-on plug-in |
-|---|---|---|
-| Source | `ScriptEditor/Skunk.rhproj` + `shared/Skunk.Core.dll` | `src/Skunk/Skunk.csproj` (engine compiled in) |
-| Built by | Rhino 9 Script Editor: Build / Publish | `src\build-plugin.cmd` (dotnet + Yak.exe) |
-| Output | `ScriptEditor\build\rh9\skunk-1.6.6-rh9-any.yak` | `dist\Skunk.rhp`, `dist\skunk-1.6.6-rh9_0-win.yak` (the toolbar is compiled in) |
-| Live updates start | at the first Skunk command of a session (or add `Skunk` to the startup commands) | **when Rhino starts** (the plug-in loads at start-up) |
-| First-command cost | about 1-2 s once per session (C# script engine) | none |
+1. `src\build-plugin.cmd` writes `dist\skunk-<version>-rh9_0-win.yak` (the package) and `dist\Skunk.rhp`.
+2. Drag the `.yak` onto Rhino 9 and restart Rhino. A version that is already installed is not installed again: raise
+   the version for the next build you want to try.
 
-Both compile against RhinoCommon 9.0.26300.9401 (NuGet). Use Rhino 9 at that build or newer.
-Building from source requires the .NET 8 SDK and Rhino 9 for packaging; Python 3 is needed
-when regenerating the project and command files. Generated binaries and package outputs
-are excluded from Git; download a release above if you only want to install Skunk.
+**One Skunk at a time.** Rhino loads one plug-in per id. If you load `dist\Skunk.rhp` directly while the package is
+installed, Rhino refuses one of them with *"Unable to load Skunk.rhp plug-in: ID already in use"*; installing the
+`.yak` replaces the package instead. Close Rhino before you build when it has `dist\Skunk.rhp` loaded: Rhino locks the
+file (the build then warns and leaves it; the `.yak` is still rebuilt).
 
-**Script Editor project**
+**The version** is in `src/Version.props`, and nowhere else: the plug-in gets it when it compiles, and Yak reads the
+package's version from the plug-in.
 
-Prebuilt alternative: [download the Skunk 1.6.6 Script Editor package (.yak)](https://github.com/tay0thman/Skunk/releases/download/v1.6.6/skunk-1.6.6-rh9-any.yak).
-Install this package or the compiled build above, never both.
+**To publish:** raise the version in `src/Version.props` above the newest on the Yak server, run
+`src\build-plugin.cmd`, run the checks under [Verification](#verification), then:
 
-1. Build the engine (only after changing C#): `src\build-core.cmd`. This writes
-   `ScriptEditor\shared\Skunk.Core.dll`.
-2. In Rhino 9, open the Script Editor (`ScriptEditor` command), then *File > Open Project* and choose
-   `ScriptEditor\Skunk.rhproj`.
-3. Choose *Build & Load* to try it, or *Publish* to push it to the Yak server (your McNeel account).
-   A package built from the project is in `ScriptEditor\build\rh9\skunk-1.6.6-rh9-any.yak`. Drag it
-   onto Rhino, or install it with `yak install`.
-   **One Skunk at a time.** *Build & Load* registers the build folder's `Skunk.rhp` under the same plug-in id
-   as an installed Skunk package. Rhino loads only one plug-in per id: it runs whichever its records point to
-   (they flip back to the package when Rhino starts) and refuses the other with *"Unable to load Skunk.rhp
-   plug-in: ID already in use"* - for example when it brings back a docked Skunk Attributes panel. To try a
-   build with a Skunk package installed, install the build's `.yak` instead (it replaces the package), or
-   uninstall the package while you use *Build & Load*.
-4. **To keep elements live from the moment Rhino starts:** add the command `Skunk` to
-   *Tools > Options > General > Command Lists* (Run these commands every time Rhino starts).
-   Otherwise live updates start with the first Skunk command of a session. Starting the service later
-   is safe: it re-syncs every element of every open model. `Skunk` also opens the Skunk toolbar when Rhino
-   has not loaded it; a toolbar Rhino has loaded stays where you put it (docked as a tab in a toolbar of your
-   own, say, or hidden), so starting Rhino never shows a second Skunk toolbar.
+```powershell
+& "C:\Program Files\Rhino 9\System\Yak.exe" push "dist\skunk-<version>-rh9_0-win.yak"
+```
 
-**Google Drive and the build folder.** Google Drive can mark project folders read-only,
-and the Script Editor cannot delete read-only folders. Its package build deletes the previous
-`build\rh9` first, so every build after the first one failed with *Error preparing build directory
-... Access to the path '...\build\rh9\shared' is denied*. That is why `ScriptEditor\build` is a
-junction to `%LOCALAPPDATA%\Skunk-build\ScriptEditor-build` in the author's workspace, outside
-Drive: every path stays the same and the build output is not synced. The junction is not
-stored in Git. If your checkout is synced by Google Drive, run `tools\link-build-folder.cmd`
-once (`gen_project.py` warns when the link is missing).
+(`Yak.exe login` first if your McNeel login has expired. A published version cannot be replaced.)
 
-**Compiled plug-in**
-1. `src\build-plugin.cmd` builds `dist\Skunk.rhp` and the `.yak` (the toolbar is compiled in; Skunk writes its
-   toolbar file itself).
-2. Drag `dist\Skunk.rhp` (or the `.yak`) onto Rhino 9, then restart Rhino. The plug-in loads at
-   start-up and starts the event service on Rhino's first idle; no startup command is needed.
-3. To switch back to the Script Editor build, uninstall the plug-in first (Plug-in Manager, or the
-   Package Manager for the `.yak`).
-
-Either way, show the toolbar with `Toolbar` > *Skunk*: one toolbar, with separators between its
-Architecture, Annotate, Manage and View sections and between groups of similar buttons in them (levels |
-level tools, spots | north arrow | properties, site points | coordinates | rotation | Skunk itself).
-Rhino 9.2 (9.2.26314) reads and keeps these separators but does not draw them yet: its rewritten
-toolbars drop separators in custom toolbars (a known Rhino 9 issue). They appear once Rhino draws them.
-
-**Updating the compiled plug-in: close Rhino first.** Rhino locks the `Skunk.rhp` it loaded (the
-build then warns and leaves it; the `.yak` in `dist` is still rebuilt). So close Rhino, run
-`src\build-plugin.cmd`, then start Rhino: it loads the new plug-in, which brings the toolbar's new buttons.
-
-**No toolbar file in the packages (since 1.6.6).** Rhino opens a plug-in's own toolbar file (one shipped beside
-it) only when the plug-in loads, after it has built its toolbars. Up to 1.6.5 every Skunk package carried one, with
-the same file id as the copy Skunk kept in the package folder: each start Rhino took the package's file in place of
-the copy, Skunk closed it - taking the Skunk toolbar out of the toolbar you had docked it in - and opened its copy,
-which Rhino showed floating. Since 1.6.6 the toolbar is compiled into the engine and Skunk writes the one toolbar
-file itself.
-
-The version of every build is the rhproj `identity.version` (edit it in the Script Editor). Run
-`python tools/gen_project.py` afterwards: it writes `src/Version.props` and the plug-in's Yak manifest.
-**Before you publish a new version**, set it, close Rhino, run `python tools/gen_project.py` and
-`src\build-core.cmd`, then reopen the project and publish: the engine in the package then reports the
-same version as the package (the `Skunk` command and SkSettings > About show the engine's version).
+**The toolbar** is one toolbar (`Toolbar` > *Skunk* shows it), with separators between its Architecture, Annotate,
+Manage and View sections and between groups of similar buttons in them (levels | level tools, spots | north arrow |
+properties, site points | coordinates | rotation | Skunk itself). Rhino 9.2 (9.2.26314) reads and keeps these separators
+but does not draw them yet: its rewritten toolbars drop separators in custom toolbars (a known Rhino 9 issue). They
+appear once Rhino draws them. The package holds no toolbar file: Rhino opens one shipped beside a plug-in only when the
+plug-in loads, after it has built its toolbars, which up to 1.6.5 took the Skunk toolbar out of the toolbar you had
+docked it in at every start. The toolbar is compiled into the plug-in instead, and Skunk writes the one file itself.
 
 ## Commands and toolbar
 
@@ -373,28 +323,21 @@ Details: [docs/Design.md](docs/Design.md).
 ## Repository map
 
 ```
-ScriptEditor/            the Rhino 9 Script Editor project (deliverable)
-  Skunk.rhproj           commands, icons, ids, version, Yak settings
-  Sk*.cs, Skunk.cs       one-line C# command scripts -> Skunk.SkunkEntry in shared/Skunk.Core.dll
-  Skunk.rui              the Skunk toolbar, sections and button groups separated (embedded in the engine; no package carries it)
-  shared/Skunk.Core.dll  the engine (built from src/Skunk.Core)
-  build/rh9/             Script Editor build output (.rhp stub, shared engine, .yak); build/ is a junction
-                         to %LOCALAPPDATA%\Skunk-build\ScriptEditor-build, outside Google Drive
-src/Skunk.Core/          C# engine: Core, Units, Site, Types, Elements, Service, Commands, UI (Eto)
-src/Skunk/               compiled, always-on plug-in: SkunkPlugIn.cs, Commands.g.cs (generated), Yak manifest
-src/Version.props        version of every build (generated from the rhproj)
-src/build-core.cmd       engine -> ScriptEditor\shared\Skunk.Core.dll
-src/build-plugin.cmd     compiled plug-in -> dist\
-src/tests/SkunkCheck/    headless Rhino 9 checks (engine, toolbar parse, Script Editor build, plug-in)
-dist/                    Skunk.rhp, skunk-<version>-rh9_0-win.yak (compiled channel); skunk-<version>-rh9-any.yak to publish
-tools/                   commands.json (command list / toolbar sections and groups / tooltips), gen_project.py, icons.py,
-                         link-build-folder.cmd (keeps the Script Editor build folder out of Google Drive)
+src/Skunk/               the plug-in: SkunkPlugIn.cs, Commands.g.cs (generated), icon and Yak manifest (generated)
+src/Skunk.Core/          C# engine, compiled into the plug-in: Core, Units, Site, Types, Elements, Service, Commands,
+                         UI (Eto), Resources (the toolbar Skunk.rui, panel icons and logos, generated)
+src/Version.props        the version (edit it here)
+src/build-plugin.cmd     builds the plug-in and its package -> dist\
+src/tests/SkunkCheck/    headless Rhino 9 checks (engine, prints, toolbar, plug-in)
+dist/                    skunk-<version>-rh9_0-win.yak (install or publish this), Skunk.rhp
+tools/                   commands.json (plug-in and command ids, toolbar sections and groups, tooltips), gen_project.py,
+                         icons.py
 docs/                    Design.md, icons-preview.html
 ```
 
-To add or change a command: edit `tools/commands.json`, add the `SkunkEntry` method and its
-implementation, then run `python tools/gen_project.py` (scripts, rhproj, rui, compile check, the
-plug-in's command classes), `src\build-core.cmd` and, for the compiled channel, `src\build-plugin.cmd`.
+To add or change a command: edit `tools/commands.json` (a new command needs a new `id`; never change an existing one,
+Rhino knows the commands by it), add the `SkunkEntry` method and its implementation, run `python tools/gen_project.py`
+(the command classes, manifest, toolbar, icons and command list), then `src\build-plugin.cmd`.
 
 ## Verification
 
@@ -402,7 +345,7 @@ plug-in's command classes), `src\build-core.cmd` and, for the compiled channel, 
   layouts) runs **26 print checks**: grid bubbles (name and circle) and level heads (text and symbol) print at
   their type size in layout details at 1/8", 1/4" and 1/16" = 1'-0" in a feet model and at 1:50, 1:100 and 1:200
   in a millimetre one, measured with Rhino's own detail scale, and model views show them at the annotation scale.
-- `SkunkCheck` (headless Rhino 9) runs **640 engine checks**: the toolbar file Skunk writes (embedded as generated; a
+- `SkunkCheck` (headless Rhino 9) runs **694 checks**: the toolbar file Skunk writes (embedded as generated; a
   first run; later starts leaving it alone, so a toolbar docked in your own toolbar stays; Rhino's own re-save left
   alone; new buttons rewritten with the file id Rhino knows; an older package's own toolbar file closed; a toolbar
   file you closed reopened; development builds), About Skunk, spot slopes placed in side views (a profile in the Front
@@ -429,8 +372,8 @@ plug-in's command classes), `src\build-core.cmd` and, for the compiled channel, 
   Grid Bubbles diagram (the bubbles it shows are the ones the command sets, for five side choices and three turns of
   the view; grids standing in an elevation; the sample for a view with no grids), grid bubbles by the sides of a view (plan sides, a
   view turned a quarter, skewed grids, elevation bubbles of a grid's own, layout details with sides of their own and
-  without, ShowAll, a bubble switched on later hidden in elevations at once), Start Skunk with Rhino (an in-memory startup list:
-  added once after the user's own commands, removed alone), grid
+  without, ShowAll, a bubble switched on later hidden in elevations at once), the old `_Skunk` start-up command (an
+  in-memory start-up list: removed alone, the user's own commands kept), grid
   names (a name typed into a bubble, the grids after it following on in their own direction, names in between,
   swaps that keep names unique, renumbering in a picked order or along a direction, copies named in turn, a
   bubble formatted by hand made again, 1.6.0 bubbles tidied), grids (names in series, bubbles that are one
@@ -450,17 +393,15 @@ plug-in's command classes), `src\build-core.cmd` and, for the compiled channel, 
   Rhino (display, page units, types, unit changes with and without scaling), the Rhino-dimensions
   sublayer (on by default), importing shared coordinates (three placements, either transform direction,
   disagreements, metric models), keyboard aliases (defaults, overrides, conflicts, swaps - on an alias list
-  in memory, never Rhino's), north arrows, copies made together with their host or level, type edits. It also compiles all
-  29 command scripts against the engine.
-- Rhino parses `Skunk.rui` (one group, one toolbar) and, saving it again, keeps every button and
-  separator in place. Rhino's own project API loads `Skunk.rhproj` and
-  the Script Editor package build produces the `.yak`.
-- The compiled plug-in (11 checks, by reflection, without registering it in Rhino): same id and version
-  as the project, loads at start-up, all 29 commands with the project's command ids, icon, panel icons, the
-  toolbar and the About logo embedded.
+  in memory, never Rhino's), north arrows, copies made together with their host or level, type edits. It also finds
+  the entry point of each of the 29 commands. The checks run on the .NET and RhinoCommon that Rhino 9 itself uses.
+- `SkunkCheck rui src\Skunk.Core\Resources\Skunk.rui`: Rhino parses the toolbar (one group, one toolbar) and, saving it
+  again, keeps every button and separator in place.
+- `SkunkCheck plugin dist\Skunk.rhp tools\commands.json` (14 checks, by reflection, without registering the plug-in in
+  Rhino): its id and version, one self-contained file, loads at start-up, all 29 commands with their ids, icon, panel
+  icons, the toolbar and the About logo embedded.
 - The coordinate snippet runs, as written, against a stand-in for the BIM model's API
   (`src/tests/snippet_standin.py`); `SkunkCheck site <file>` reads what it printed and applies it.
 - **Not automated:** dialogs, command-line prompts and the live event wiring inside an interactive
-  Rhino, and loading either build into Rhino itself. Rhino doesn't raise object events for headless
-  documents, so the tests drive the same processing directly. Install one build and try each command
-  once.
+  Rhino, and loading the plug-in into Rhino itself. Rhino doesn't raise object events for headless
+  documents, so the tests drive the same processing directly. Install the package and try the commands you changed.

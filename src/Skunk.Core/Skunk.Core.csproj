@@ -3,8 +3,8 @@
     The Skunk engine: coordinate systems (internal origin, project base point, survey point, named
     CPlanes), parametric annotation elements (levels, spot elevations, spot coordinates, spot slopes,
     north arrows), the document event service that keeps them in sync with their hosts, and the Eto
-    user interface. Building in Release copies Skunk.Core.dll into ScriptEditor/shared, where the
-    Script Editor project (ScriptEditor/Skunk.rhproj) references it as a shared resource.
+    user interface. The plug-in (src/Skunk) compiles these sources into Skunk.rhp; this project builds
+    them as a library for the headless checks (src/tests).
   -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -39,7 +39,7 @@
     a toolbar file (see Skunk.UI.SkunkToolbar) - and the About dialog's logo (gen_project renders it).
   -->
   <ItemGroup>
-    <EmbeddedResource Include="..\..\ScriptEditor\Skunk.rui" LogicalName="Skunk.Core.Resources.Skunk.rui" Condition="Exists('..\..\ScriptEditor\Skunk.rui')" />
+    <EmbeddedResource Include="Resources\Skunk.rui" LogicalName="Skunk.Core.Resources.Skunk.rui" />
     <EmbeddedResource Include="Resources\Skunk.About.light.png" LogicalName="Skunk.Core.Resources.Skunk.About.light.png" Condition="Exists('Resources\Skunk.About.light.png')" />
     <EmbeddedResource Include="Resources\Skunk.About.dark.png" LogicalName="Skunk.Core.Resources.Skunk.About.dark.png" Condition="Exists('Resources\Skunk.About.dark.png')" />
   </ItemGroup>
@@ -53,8 +53,4 @@
     <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
   </ItemGroup>
 
-  <Target Name="CopyToScriptEditorProject" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\ScriptEditor\shared" />
-    <Message Importance="high" Text="Skunk.Core.dll -> ScriptEditor\shared" />
-  </Target>
 </Project>

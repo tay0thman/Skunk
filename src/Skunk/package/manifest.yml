@@ -1,5 +1,5 @@
-name: skunk
-version: 1.6.6
+name: Skunk
+version: $version
 authors:
 - 'Tay Othman'
 description: >

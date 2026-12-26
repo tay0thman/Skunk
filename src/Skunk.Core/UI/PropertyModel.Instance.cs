@@ -308,6 +308,8 @@ namespace Skunk.UI
                     change(data);
                     ElementIO.Write(doc, obj, ElementIO.KindOf(obj), data);
                     SpotElement.Update(ctx, doc.Objects.FindId(id), UpdateReason.Context);
+                    // a new Relative Base: the index must list the spot under that level, or moving it misses the spot
+                    SkunkService.Register(doc, id);
                 }
             });
         }

@@ -1,14 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The compiled, always-on Skunk plug-in: Skunk.rhp loads when Rhino starts, so the event service
-    keeps levels and spots live from the first moment (the Script Editor package starts it with the
-    first Skunk command). Same sources as the engine, plus the PlugIn class and the command classes
-    generated from tools/commands.json. Same plug-in id and command names as ScriptEditor/Skunk.rhproj:
-    install one or the other, never both.
+    The Skunk plug-in: Skunk.rhp loads when Rhino starts, so the event service keeps levels and spots
+    live from the first moment. One file: the engine's sources (src/Skunk.Core) are compiled in, plus the
+    PlugIn class and the command classes generated from tools/commands.json. The version is src/Version.props.
 
       dotnet build src\Skunk\Skunk.csproj -c Release      (or src\build-plugin.cmd)
 
-    Release builds copy Skunk.rhp to dist\ and pack dist\skunk-<version>-rh9_0-win.yak. Neither carries a toolbar file: the
+    Release builds copy Skunk.rhp to dist\ and pack dist\skunk-<version>-rh9_0-win.yak (Yak takes the
+    version for package\manifest.yml from Skunk.rhp). Neither carries a toolbar file: the
     toolbar is compiled in and Skunk writes it where Rhino opens it at start-up (see Skunk.UI.SkunkToolbar).
   -->
   <PropertyGroup>
@@ -40,7 +39,7 @@
     <EmbeddedResource Include="..\Skunk.Core\Resources\SkunkAttributes.light.ico" LogicalName="Skunk.Core.Resources.SkunkAttributes.light.ico" Condition="Exists('..\Skunk.Core\Resources\SkunkAttributes.light.ico')" />
     <EmbeddedResource Include="..\Skunk.Core\Resources\SkunkAttributes.dark.ico" LogicalName="Skunk.Core.Resources.SkunkAttributes.dark.ico" Condition="Exists('..\Skunk.Core\Resources\SkunkAttributes.dark.ico')" />
     <!-- the toolbar and the About dialog's logo, same names as in Skunk.Core -->
-    <EmbeddedResource Include="..\..\ScriptEditor\Skunk.rui" LogicalName="Skunk.Core.Resources.Skunk.rui" Condition="Exists('..\..\ScriptEditor\Skunk.rui')" />
+    <EmbeddedResource Include="..\Skunk.Core\Resources\Skunk.rui" LogicalName="Skunk.Core.Resources.Skunk.rui" />
     <EmbeddedResource Include="..\Skunk.Core\Resources\Skunk.About.light.png" LogicalName="Skunk.Core.Resources.Skunk.About.light.png" Condition="Exists('..\Skunk.Core\Resources\Skunk.About.light.png')" />
     <EmbeddedResource Include="..\Skunk.Core\Resources\Skunk.About.dark.png" LogicalName="Skunk.Core.Resources.Skunk.About.dark.png" Condition="Exists('..\Skunk.Core\Resources\Skunk.About.dark.png')" />
   </ItemGroup>

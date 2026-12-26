@@ -121,14 +121,15 @@ namespace Skunk.Commands
             else
                 footprint = LevelElement.DefaultFootprint(doc, z);
 
-            Guid id;
-            using (SkunkService.Suppress())
+            Guid id = Guid.Empty;
+            var box = extentsModes[extents] == "Previous" ? DatumBoxElement.DefaultBox(doc) : Guid.Empty;
+            // Kit.Edit: datum box heights and the grids in elevations reach the new level in the same command
+            Kit.Edit(doc, "Skunk Level", c =>
             {
-                var box = extentsModes[extents] == "Previous" ? DatumBoxElement.DefaultBox(doc) : Guid.Empty;
-                id = LevelElement.Create(doc, type.Name, name, z, footprint, box);
+                id = LevelElement.Create(doc, type.Name, name, z, footprint, box, c);
                 if (id != Guid.Empty && heads > 0)
-                    LevelElement.SetHeadEnds(new UpdateContext(doc), id, (LevelElement.HeadEnds)(heads - 1));
-            }
+                    LevelElement.SetHeadEnds(c, id, (LevelElement.HeadEnds)(heads - 1));
+            });
             if (id == Guid.Empty)
             {
                 Log.Error("the level could not be created");
