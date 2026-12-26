@@ -32,6 +32,12 @@ namespace Skunk.UI
         readonly ComboBox _pbpPlane = new ComboBox();
         readonly ComboBox _spPlane = new ComboBox();
         readonly TextArea _report = new TextArea { ReadOnly = true, Wrap = false, Height = 150 };
+        // what LoadValues showed: Apply reads back only the fields the user changed (the text is rounded to the display
+        // precision, and a bare number is read in model units)
+        readonly System.Collections.Generic.Dictionary<TextBox, string> _shown = new System.Collections.Generic.Dictionary<TextBox, string>();
+        int _shownSide;
+        bool? _shownClipped;
+        string _shownPbpPlane, _shownSpPlane;
 
         public static void Show(RhinoDoc doc)
         {
@@ -179,23 +185,33 @@ namespace Skunk.UI
 
         string L(double v) => PropertyModel.Len(_doc, v);
 
+        void Show(TextBox box, string text)
+        {
+            box.Text = text;
+            _shown[box] = text;
+        }
+
+        bool Changed(TextBox box) => !_shown.TryGetValue(box, out var shown) || (box.Text ?? "").Trim() != (shown ?? "").Trim();
+
         void LoadValues()
         {
             var site = SiteModel.Get(_doc);
             var pbp = site.ProjectBasePointShared;
-            _pbpN.Text = L(pbp.Y);
-            _pbpE.Text = L(pbp.X);
-            _pbpZ.Text = L(pbp.Z);
+            Show(_pbpN, L(pbp.Y));
+            Show(_pbpE, L(pbp.X));
+            Show(_pbpZ, L(pbp.Z));
             double a = site.AngleToTrueNorthDegrees;
-            _angle.Text = UnitFormat.Decimal(Math.Abs(a), 4, false, true, false);
+            Show(_angle, UnitFormat.Decimal(Math.Abs(a), 4, false, true, false));
             _angleSide.SelectedIndex = a < 0 ? 1 : 0;
+            _shownSide = _angleSide.SelectedIndex;
             _pivot.SelectedIndex = 0;
-            _spN.Text = L(site.Data.SpNorth);
-            _spE.Text = L(site.Data.SpEast);
-            _spZ.Text = L(site.Data.SpElevation);
+            Show(_spN, L(site.Data.SpNorth));
+            Show(_spE, L(site.Data.SpEast));
+            Show(_spZ, L(site.Data.SpElevation));
             _clipped.Checked = site.Data.SpClipped;
-            _pbpPlane.Text = site.Data.PbpCPlane;
-            _spPlane.Text = site.Data.SpCPlane;
+            _shownClipped = _clipped.Checked;
+            _pbpPlane.Text = _shownPbpPlane = site.Data.PbpCPlane;
+            _spPlane.Text = _shownSpPlane = site.Data.SpCPlane;
 
             var geo = GeoLocation.Read(_doc);
             _place.Text = geo.IsSet ? (geo.Name.Length > 0 ? geo.Name : "(no name)") : "Not set in this Rhino model";
@@ -252,49 +268,56 @@ namespace Skunk.UI
             RhinoApp.Idle += run;
         }
 
+        /// <summary>Apply the fields the user changed (<see cref="SiteEdit"/>); false when one cannot be read or applied.</summary>
         bool Apply()
         {
-            double Parse(TextBox box, string what)
+            double? Len(TextBox box, string what)
             {
+                if (!Changed(box))
+                    return null;
                 if (!PropertyModel.ParseLen(_doc, box.Text, out double v))
                     throw new FormatException(what);
                 return v;
             }
+            string PlaneName(ComboBox box, string shown, string fallback)
+            {
+                string name = string.IsNullOrWhiteSpace(box.Text) ? fallback : box.Text.Trim();
+                return name == (shown ?? "").Trim() ? null : name;
+            }
             try
             {
-                double pn = Parse(_pbpN, "Project base point N/S"), pe = Parse(_pbpE, "Project base point E/W"), pz = Parse(_pbpZ, "Project base point Elev");
-                double sn = Parse(_spN, "Survey point N/S"), se = Parse(_spE, "Survey point E/W"), sz = Parse(_spZ, "Survey point Elev");
-                if (!double.TryParse(_angle.Text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double angle))
-                    throw new FormatException("Angle to True North");
-                if (_angleSide.SelectedIndex == 1)
-                    angle = -angle;
-                var pivot = _pivot.SelectedIndex == 1 ? RotationPivot.SurveyPoint : RotationPivot.ProjectBasePoint;
-                string pbpPlane = string.IsNullOrWhiteSpace(_pbpPlane.Text) ? Skunk.Core.Keys.DefaultPbpCPlane : _pbpPlane.Text.Trim();
-                string spPlane = string.IsNullOrWhiteSpace(_spPlane.Text) ? Skunk.Core.Keys.DefaultSpCPlane : _spPlane.Text.Trim();
-
+                var edit = new SiteEdit
+                {
+                    PbpNorth = Len(_pbpN, "Project base point N/S"),
+                    PbpEast = Len(_pbpE, "Project base point E/W"),
+                    PbpElevation = Len(_pbpZ, "Project base point Elev"),
+                    SpNorth = Len(_spN, "Survey point N/S"),
+                    SpEast = Len(_spE, "Survey point E/W"),
+                    SpElevation = Len(_spZ, "Survey point Elev"),
+                    SpClipped = _clipped.Checked != _shownClipped ? _clipped.Checked == true : (bool?)null,
+                    Pivot = _pivot.SelectedIndex == 1 ? RotationPivot.SurveyPoint : RotationPivot.ProjectBasePoint,
+                    PbpCPlane = PlaneName(_pbpPlane, _shownPbpPlane, Skunk.Core.Keys.DefaultPbpCPlane),
+                    SpCPlane = PlaneName(_spPlane, _shownSpPlane, Skunk.Core.Keys.DefaultSpCPlane),
+                };
+                if (Changed(_angle) || _angleSide.SelectedIndex != _shownSide)
+                {
+                    if (!double.TryParse(_angle.Text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double angle) ||
+                        double.IsNaN(angle) || double.IsInfinity(angle))
+                        throw new FormatException("Angle to True North");
+                    edit.AngleToTrueNorth = _angleSide.SelectedIndex == 1 ? -angle : angle;
+                }
+                if (edit.IsEmpty)
+                    return true;
+                string problem = edit.Problem(_doc, SiteModel.Get(_doc).Data);
+                if (problem != null)
+                {
+                    MessageBox.Show(this, problem, "Skunk", MessageBoxType.Warning);
+                    return false;
+                }
                 Kit.Edit(_doc, "Skunk Location", ctx =>
                 {
                     var site = SiteModel.Get(_doc);
-                    // switching to another named CPlane: adopt it when it exists
-                    if (spPlane != site.Data.SpCPlane)
-                    {
-                        site.Data.SpCPlane = spPlane;
-                        if (NamedPlanes.TryGet(_doc, spPlane, out var p))
-                            site.Survey = SiteModel.Horizontal(p);
-                    }
-                    if (pbpPlane != site.Data.PbpCPlane)
-                    {
-                        site.Data.PbpCPlane = pbpPlane;
-                        if (NamedPlanes.TryGet(_doc, pbpPlane, out var p))
-                            site.Project = SiteModel.Horizontal(p);
-                    }
-                    site.Data.SpNorth = sn;
-                    site.Data.SpEast = se;
-                    site.Data.SpElevation = sz;
-                    site.Data.SpClipped = _clipped.Checked == true;
-                    if (Math.Abs(site.AngleToTrueNorthDegrees - angle) > 1e-9)
-                        site.SetAngleToTrueNorth(angle, pivot);
-                    site.SetProjectBasePointShared(pe, pn, pz);
+                    edit.ApplyTo(_doc, site);
                     site.Save(_doc);
                 }, contextChanged: true);
                 return true;

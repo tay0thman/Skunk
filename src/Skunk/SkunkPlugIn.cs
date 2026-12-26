@@ -5,7 +5,7 @@ using Rhino.PlugIns;
 using Skunk.Core;
 using Skunk.Service;
 
-// Same id as ScriptEditor/Skunk.rhproj: Rhino loads only one Skunk (install one or the other).
+// The id Rhino, toolbars and saved layouts know Skunk by (tools/commands.json): it must never change.
 [assembly: Guid("f13025f7-108d-504b-80fb-7ff84ca963ea")]
 [assembly: PlugInDescription(DescriptionType.Organization, "Tay Othman")]
 [assembly: PlugInDescription(DescriptionType.Email, "tay@tayothman.com")]
@@ -19,8 +19,8 @@ using Skunk.Service;
 namespace Skunk.Plugin
 {
     /// <summary>
-    /// The compiled Skunk plug-in. It loads when Rhino starts and starts the event service as soon as
-    /// Rhino is idle, so levels, spots and north arrows stay live without running a Skunk command first.
+    /// The Skunk plug-in. It loads when Rhino starts and starts the event service as soon as Rhino is idle, so
+    /// levels, spots and north arrows stay live without running a Skunk command first.
     /// </summary>
     public sealed class SkunkPlugIn : PlugIn
     {

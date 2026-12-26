@@ -17,7 +17,8 @@ namespace SkunkCheck
             AssemblyLoadContext.Default.Resolving += (ctx, name) =>
             {
                 var plugins = Path.Combine(Path.GetDirectoryName(RhinoSystem), "Plug-ins");
-                foreach (var dir in new[] { RhinoSystem, Path.Combine(RhinoSystem, "netcore"), Path.Combine(plugins, "Grasshopper"), Path.Combine(plugins, "RhinoCode") })
+                // netcore first, as Rhino itself does: System\RhinoCommon.dll is the .NET Framework build
+                foreach (var dir in new[] { Path.Combine(RhinoSystem, "netcore"), RhinoSystem, Path.Combine(plugins, "Grasshopper"), Path.Combine(plugins, "RhinoCode") })
                 {
                     var p = Path.Combine(dir, name.Name + ".dll");
                     if (File.Exists(p))

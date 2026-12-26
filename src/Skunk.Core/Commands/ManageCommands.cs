@@ -453,16 +453,15 @@ namespace Skunk.Commands
         }
 
         /// <summary>
-        /// Skunk: loads the plug-in (running any of its commands does), starts the event service, makes sure the Skunk
-        /// toolbar is loaded and reports the state. Add it to Rhino's startup commands. A toolbar Rhino has loaded already is
-        /// left where the user put it (shown or hidden), so start-up never shows a second one.
+        /// Skunk: makes sure the event service runs and the Skunk toolbar is loaded, and reports the state. A toolbar Rhino
+        /// has loaded already is left where the user put it (shown or hidden), so it never shows a second one.
         /// </summary>
         public static Result Start(RhinoDoc doc, RunMode mode)
         {
             var index = SkunkService.Instance.Index(doc);
             bool loaded = UI.SkunkToolbar.Load(out _, out bool opened);
             Log.Info($"{SkunkInfo.Title} running - {index.Levels.Count} levels, {index.Spots.Count} spots, {index.Arrows.Count} north arrows in this model." +
-                     (!loaded ? " Skunk.rui was not found next to the plug-in: open it with Toolbar > File > Open." : opened ? " The Skunk toolbar was opened." : ""));
+                     (!loaded ? " The Skunk toolbar file could not be opened: restart Rhino to have Skunk write it again." : opened ? " The Skunk toolbar was opened." : ""));
             return Result.Success;
         }
     }

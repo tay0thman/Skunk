@@ -167,17 +167,10 @@ namespace SkunkCheck
                 using (new Rhino.Runtime.InProcess.RhinoCore(StartFlags(), Rhino.Runtime.InProcess.WindowStyle.NoWindow))
                     return SiteFileCheck(args[1]);
             }
-            if (args.Length > 1 && args[0] == "rhproj")
-            {
-                using (new Rhino.Runtime.InProcess.RhinoCore(StartFlags(), Rhino.Runtime.InProcess.WindowStyle.NoWindow))
-                {
-                    Console.WriteLine("Rhino " + RhinoApp.Version + " on " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
-                    return RhprojCheck.Run(args[1], args.Length > 2 && args[2] == "package");
-                }
-            }
             Console.WriteLine("== Units (Rhino-free)");
             UnitTests();
-            Check(ScriptsCheck.Count == 29, "all " + ScriptsCheck.Count + " Script Editor command scripts compile against Skunk.Core");
+            var entries = typeof(Skunk.SkunkEntry).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly);
+            Check(CommandList.All.Length == 29 && entries.Length == CommandList.All.Length, "29 commands, each with its entry point (" + entries.Length + ")");
             using (new Rhino.Runtime.InProcess.RhinoCore(StartFlags(), Rhino.Runtime.InProcess.WindowStyle.NoWindow))
             {
                 Console.WriteLine("Rhino " + RhinoApp.Version + ", headless=" + RhinoApp.IsRunningHeadless);
@@ -264,6 +257,10 @@ namespace SkunkCheck
                 GeoLocationTests();
                 Console.WriteLine("== Skunk's layers under __Annotations__ (models from earlier builds: \"Skunk\" renamed, or merged into an __Annotations__ of their own)");
                 LayerMigrationTests();
+                Console.WriteLine("== The Location dialog's edits (only what changed, at full precision, in one order)");
+                LocationEditTests();
+                Console.WriteLine("== Edits with Skunk's events suppressed (Kit.Edit) and levels moved on the way reach what depends on them");
+                EditHandOffTests();
             }
             Console.WriteLine();
             Console.WriteLine(s_failures == 0 ? $"ALL {s_checks} CHECKS PASSED" : $"{s_failures} OF {s_checks} CHECKS FAILED");
@@ -919,7 +916,7 @@ namespace SkunkCheck
             Check(o.Invalid.Count == 2 && store.Macro("X1") == "SkSpotCoordinate", "a spaced alias and a duplicate (any case) are refused (" + o.Invalid.Count + ")");
             Eq(store.Macro("SPE"), "SkSpotElevation", "and that command keeps the alias it had");
 
-            Check(CommandList.All.Length == ScriptsCheck.Count && CommandList.All.All(c => typeof(Skunk.SkunkEntry).GetMethod(c.Name) != null),
+            Check(CommandList.All.Length > 0 && CommandList.All.All(c => typeof(Skunk.SkunkEntry).GetMethod(c.Name) != null),
                 "the dialog lists every Skunk command (" + CommandList.All.Length + ")");
             Check(KeyboardAliases.Describe(store).StartsWith("PI Level", StringComparison.Ordinal), "the Settings note lists the aliases (" + KeyboardAliases.Describe(store) + ")");
         }
@@ -2976,16 +2973,20 @@ namespace SkunkCheck
         /// The compiled plug-in, inspected by reflection only (it is NOT loaded as a Rhino plug-in, so
         /// nothing gets registered in the user's Rhino): id, start-up loading, commands and their ids.
         /// </summary>
-        static void PluginTests(string rhpPath, string rhprojPath)
+        static void PluginTests(string rhpPath, string commandsPath)
         {
             Console.WriteLine("== Compiled plug-in " + rhpPath);
             var asm = System.Reflection.Assembly.LoadFrom(System.IO.Path.GetFullPath(rhpPath));
-            var project = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(rhprojPath)).RootElement;
-            string projectId = project.GetProperty("id").GetString();
+            var project = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(commandsPath)).RootElement;
+            string projectId = project.GetProperty("plugin").GetProperty("id").GetString();
             var guid = asm.GetCustomAttributes(typeof(System.Runtime.InteropServices.GuidAttribute), false)
                 .Cast<System.Runtime.InteropServices.GuidAttribute>().FirstOrDefault()?.Value;
-            Check(string.Equals(guid, projectId, StringComparison.OrdinalIgnoreCase), "plug-in id = Script Editor project id (only one Skunk loads): " + guid);
-            Eq(asm.GetName().Version?.ToString(3), project.GetProperty("identity").GetProperty("version").GetString(), "plug-in version = project version");
+            Check(string.Equals(guid, projectId, StringComparison.OrdinalIgnoreCase), "plug-in id as in commands.json: " + guid);
+            Check(string.Equals(guid, Skunk.UI.SkunkToolbar.PlugInId.ToString(), StringComparison.OrdinalIgnoreCase), "and as the engine looks itself up by");
+            Eq(asm.GetName().Version?.ToString(3), typeof(Skunk.SkunkEntry).Assembly.GetName().Version?.ToString(3), "plug-in version = the version these checks were built with");
+            Eq(System.Diagnostics.FileVersionInfo.GetVersionInfo(rhpPath).ProductVersion, asm.GetName().Version?.ToString(3), "product version (Yak names the package after it)");
+            Check(!asm.GetReferencedAssemblies().Any(a => a.Name == "Skunk.Core" || a.Name.StartsWith("RhinoCode", StringComparison.Ordinal) || a.Name.StartsWith("Rhino.Runtime.Code", StringComparison.Ordinal)),
+                  "one self-contained file: no engine DLL, no Script Editor runtime (" + string.Join(", ", asm.GetReferencedAssemblies().Select(a => a.Name).Where(n => !n.StartsWith("System", StringComparison.Ordinal))) + ")");
 
             var types = asm.GetTypes();
             var plugins = types.Where(t => !t.IsAbstract && typeof(Rhino.PlugIns.PlugIn).IsAssignableFrom(t)).ToList();
@@ -2996,7 +2997,7 @@ namespace SkunkCheck
                 Check(p.LoadTime == Rhino.PlugIns.PlugInLoadTime.AtStartup, "loads when Rhino starts: " + p.LoadTime);
             }
 
-            var codeIds = project.GetProperty("codes").EnumerateArray().ToDictionary(c => c.GetProperty("title").GetString(), c => c.GetProperty("id").GetString());
+            var codeIds = project.GetProperty("commands").EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString(), c => c.GetProperty("id").GetString());
             var commands = types.Where(t => !t.IsAbstract && typeof(Rhino.Commands.Command).IsAssignableFrom(t)).ToList();
             var names = new System.Collections.Generic.Dictionary<string, string>();
             foreach (var t in commands)
@@ -3004,11 +3005,11 @@ namespace SkunkCheck
                 var c = (Rhino.Commands.Command)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t);
                 names[c.EnglishName] = t.GUID.ToString();
             }
-            Check(commands.Count == ScriptsCheck.Count, "commands: " + commands.Count + " (Script Editor project: " + ScriptsCheck.Count + ")");
-            var missing = ScriptsCheck.Names.Where(n => !names.ContainsKey(n)).ToList();
-            Check(missing.Count == 0, "every Script Editor command is in the plug-in" + (missing.Count > 0 ? ": missing " + string.Join(", ", missing) : ""));
+            Check(commands.Count == codeIds.Count && commands.Count == CommandList.All.Length, "commands: " + commands.Count + " (commands.json: " + codeIds.Count + ")");
+            var missing = codeIds.Keys.Where(n => !names.ContainsKey(n)).ToList();
+            Check(missing.Count == 0, "every command is in the plug-in" + (missing.Count > 0 ? ": missing " + string.Join(", ", missing) : ""));
             var badIds = names.Where(kv => !codeIds.TryGetValue(kv.Key, out var id) || !string.Equals(id, kv.Value, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
-            Check(badIds.Count == 0, "command ids match the rhproj" + (badIds.Count > 0 ? ": " + string.Join(", ", badIds) : ""));
+            Check(badIds.Count == 0, "command ids as in commands.json" + (badIds.Count > 0 ? ": " + string.Join(", ", badIds) : ""));
             Check(asm.GetManifestResourceNames().Contains("Skunk.Plugin.Resources.Skunk.ico"), "plug-in icon embedded");
             // the engine's sources are compiled in, not its resources: the panel's tab icons need their own entries
             Check(asm.GetManifestResourceNames().Contains(Skunk.UI.SkunkAttributesPanel.IconLight) &&
@@ -3171,6 +3172,231 @@ namespace SkunkCheck
             var plain = doc.Objects.FindId(s_attached);
             Rows("ordinary object", Skunk.UI.PropertyModel.Attached(doc, new System.Collections.Generic.List<RhinoObject> { plain }),
                 "Base Level", "Base Offset", "Top Offset", "Height", "Top Elevation (Shared)", "Object Type");
+        }
+
+        /// <summary>
+        /// The Location dialog's edit (SiteEdit): only the values the user changed, at full precision, applied in one
+        /// order - a newly chosen named CPlane, the survey point, true north about its pivot, then the project base point.
+        /// </summary>
+        static void LocationEditTests()
+        {
+            var doc = RhinoDoc.Create(null);
+            doc.AdjustModelUnitSystem(UnitSystem.Feet, false);
+            doc.ModelAbsoluteTolerance = 0.001;
+            doc.ModelDistanceDisplayMode = Rhino.UI.DistanceDisplayMode.FeetInches;
+            doc.ModelDistanceDisplayPrecision = 3;
+            string R(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            // what the dialog's OK and Apply do with an edit
+            void Apply(SiteEdit e) => Skunk.Commands.Kit.Edit(doc, "Skunk Location", c =>
+            {
+                var s = SiteModel.Get(doc);
+                e.ApplyTo(doc, s);
+                s.Save(doc);
+            }, contextChanged: true);
+
+            // the survey point at the internal origin, with shared coordinates no dialog field shows to the last digit;
+            // the project base point 10' east of it; project north along true north
+            var site = SiteModel.Get(doc);
+            site.Data.SpNorth = 5000.123456;
+            site.Data.SpEast = 1000.654321;
+            site.Data.SpElevation = 100.5;
+            site.Survey = Plane.WorldXY;
+            site.Project = new Plane(new Point3d(10, 0, 0), Vector3d.XAxis, Vector3d.YAxis);
+            site.Save(doc);
+            SkunkService.Instance.ContextChanged(doc);
+            SkunkService.Instance.ProcessNow(doc);
+            Check(new SiteEdit().IsEmpty, "OK with no field changed is an empty edit: it changes nothing");
+
+            // one field changed: the others keep the model's values exactly, not the dialog's rounded text (02)
+            Apply(new SiteEdit { SpElevation = 120 });
+            site = SiteModel.Get(doc);
+            Check(site.Data.SpNorth == 5000.123456 && site.Data.SpEast == 1000.654321,
+                  "a new survey point Elev keeps its N/S and E/W to the last digit (02): " + R(site.Data.SpNorth) + ", " + R(site.Data.SpEast));
+            Near(site.Data.SpElevation, 120, 1e-12, "...and takes the new Elev");
+            Near(site.Project.Origin, new Point3d(10, 0, 0), 1e-9, "...and the project base point stays where it is");
+            Near(site.AngleToTrueNorthDegrees, 0, 1e-9, "...and so does true north");
+
+            // a new angle about the survey point: the project base point stays where it is in the model and its shared
+            // coordinates turn with the shared system (03) - writing back the ones the dialog showed would move it
+            Apply(new SiteEdit { AngleToTrueNorth = 90, Pivot = RotationPivot.SurveyPoint });
+            site = SiteModel.Get(doc);
+            Near(site.AngleToTrueNorthDegrees, 90, 1e-9, "angle to true north set to 90 degrees East");
+            Near(site.Survey.Origin, Point3d.Origin, 1e-9, "...about the survey point, which stays");
+            Near(site.Shared(site.Survey.Origin), new Point3d(1000.654321, 5000.123456, 120), 1e-6, "...with its shared coordinates");
+            Near(site.Project.Origin, new Point3d(10, 0, 0), 1e-9, "the project base point stays where it is in the model (03)");
+            Near(site.ProjectBasePointShared, new Point3d(1000.654321, 5000.123456 + 10, 120), 1e-6,
+                 "...and its shared coordinates turn: 10' project east of the survey point is now 10' true north of it");
+
+            // the project base point's Elev alone: its N/S and E/W stay as they are now
+            Apply(new SiteEdit { PbpElevation = 150 });
+            site = SiteModel.Get(doc);
+            Near(site.ProjectBasePointShared, new Point3d(1000.654321, 5000.123456 + 10, 150), 1e-6, "a new project base point Elev keeps its N/S and E/W");
+            Near(site.Project.Origin, new Point3d(10, 0, 30), 1e-6, "...so it moves straight up 30'");
+
+            // another named CPlane chosen for each point: taken as it is, not overwritten with the old system (04)
+            NamedPlanes.Set(doc, "Client PBP", new Plane(new Point3d(123, 456, 789), Vector3d.XAxis, Vector3d.YAxis));
+            Apply(new SiteEdit { PbpCPlane = "Client PBP" });
+            site = SiteModel.Get(doc);
+            Eq(site.Data.PbpCPlane, "Client PBP", "the project base point takes the chosen named CPlane");
+            Near(site.Project.Origin, new Point3d(123, 456, 789), 1e-9, "...and sits at its origin (04)");
+            Check(NamedPlanes.TryGet(doc, "Client PBP", out var clientPbp) && clientPbp.Origin.DistanceTo(new Point3d(123, 456, 789)) < 1e-9,
+                  "...which keeps its origin: the old project base point did not overwrite it");
+            double r = 30 * Math.PI / 180;
+            NamedPlanes.Set(doc, "Client Survey", new Plane(new Point3d(50, 60, 0), new Vector3d(Math.Cos(r), -Math.Sin(r), 0), new Vector3d(Math.Sin(r), Math.Cos(r), 0)));
+            Apply(new SiteEdit { SpCPlane = "Client Survey" });
+            site = SiteModel.Get(doc);
+            Eq(site.Data.SpCPlane, "Client Survey", "true north takes the chosen named CPlane");
+            Near(site.Survey.Origin, new Point3d(50, 60, 0), 1e-9, "...the survey point sits at its origin (04)");
+            Near(site.AngleToTrueNorthDegrees, 30, 1e-9, "...and true north runs along its Y axis, 30 degrees East, not the old 90");
+
+            // two systems on one named CPlane would overwrite each other, and a level moves its own named CPlane (05)
+            var data = SiteModel.Get(doc).Data;
+            Check(new SiteEdit { SpCPlane = "client pbp" }.Problem(doc, data) != null,
+                  "the survey point cannot share the project base point's named CPlane, whatever the case (05)");
+            Check(new SiteEdit { PbpCPlane = "Client Survey" }.Problem(doc, data) != null, "...nor the project base point the survey point's");
+            var footprint = new Polyline(new[] { new Point3d(0, 0, 0), new Point3d(100, 0, 0), new Point3d(100, 60, 0), new Point3d(0, 60, 0), new Point3d(0, 0, 0) });
+            using (SkunkService.Suppress())
+                LevelElement.Create(doc, "", "Level 1", 10, footprint);
+            Check(new SiteEdit { PbpCPlane = "Level 1" }.Problem(doc, data) != null, "a level's named CPlane cannot hold the project base point (05)");
+            Check(new SiteEdit { SpCPlane = "New Survey" }.Problem(doc, data) == null && new SiteEdit { SpElevation = 1 }.Problem(doc, data) == null,
+                  "a new name, or an edit that keeps the names, is fine");
+            doc.Dispose();
+        }
+
+        /// <summary>
+        /// Edits made with Skunk's events suppressed (Kit.Edit: the Properties palette, the Levels and Location dialogs,
+        /// SkLevel) reach what depends on them with no Touch, as edits made in Rhino do; and edits in Rhino that move a
+        /// level on the way (a head or a level line dragged, a datum box turned) reach it too.
+        /// </summary>
+        static void EditHandOffTests()
+        {
+            var doc = RhinoDoc.Create(null);
+            doc.AdjustModelUnitSystem(UnitSystem.Feet, false);
+            doc.ModelAbsoluteTolerance = 0.001;
+            doc.ModelDistanceDisplayMode = Rhino.UI.DistanceDisplayMode.FeetInches;
+            doc.ModelDistanceDisplayPrecision = 3;
+            var svc = SkunkService.Instance;
+            void Edit(Action<UpdateContext> e) => Skunk.Commands.Kit.Edit(doc, "Skunk Test", e);
+            void Run(params Guid[] ids)
+            {
+                svc.Touch(doc, ids);
+                svc.ProcessNow(doc);
+            }
+            string Text(Guid id) => (ElementIO.Find(doc, id)?.Geometry as Leader)?.PlainText;
+            Point3d Tip(Guid id) => SpotElement.Fingerprint(ElementIO.Find(doc, id).Geometry)[0];
+            double CutZ(Guid id) => (ElementIO.Find(doc, id)?.Geometry as ClippingPlaneSurface)?.Plane.Origin.Z ?? double.NaN;
+            double LevelZ(Guid id) => LevelElement.Info(doc, doc.Objects.FindId(id)).Z;
+            double Bottom(Guid id) => doc.Objects.FindId(id).Geometry.GetBoundingBox(true).Min.Z;
+
+            var footprint = new Polyline(new[] { new Point3d(0, 0, 0), new Point3d(100, 0, 0), new Point3d(100, 60, 0), new Point3d(0, 60, 0), new Point3d(0, 0, 0) });
+            Guid a, b;
+            using (SkunkService.Suppress())
+            {
+                a = LevelElement.Create(doc, "", "Level 1", 10, footprint);
+                b = LevelElement.Create(doc, "", "Level 2", 20, footprint);
+            }
+            // on Level 1: an object attached to it with a spot on its top, a spot on the level itself and a plan cut;
+            // on the ground, a box with two spots relative to Level 1 on its top
+            var ground = doc.Objects.AddBrep(new Box(Plane.WorldXY, new Interval(0, 4), new Interval(0, 4), new Interval(0, 4)).ToBrep());
+            var attached = doc.Objects.AddBrep(new Box(new Plane(new Point3d(20, 0, 10), Vector3d.XAxis, Vector3d.YAxis), new Interval(0, 4), new Interval(0, 4), new Interval(0, 4)).ToBrep());
+            LevelElement.Attach(doc, doc.Objects.FindId(attached), a);
+            Guid rel, rel2, onAttached, onLevel, cut;
+            using (SkunkService.Suppress())
+            {
+                rel = SpotElement.Create(doc, ElementKind.SpotElevation, "Triangle (Relative)", doc.Objects.FindId(ground), new Point3d(1, 1, 4), Plane.WorldXY, null, true, true, a);
+                rel2 = SpotElement.Create(doc, ElementKind.SpotElevation, "Triangle (Relative)", doc.Objects.FindId(ground), new Point3d(3, 3, 4), Plane.WorldXY, null, true, true, a);
+                onAttached = SpotElement.Create(doc, ElementKind.SpotElevation, "Target Filled (Project)", doc.Objects.FindId(attached), new Point3d(22, 2, 14), Plane.WorldXY, null, true, true, Guid.Empty);
+                onLevel = SpotElement.Create(doc, ElementKind.SpotElevation, "Target Filled (Project)", doc.Objects.FindId(a), new Point3d(50, 0, 10), Plane.WorldXY, null, true, true, Guid.Empty);
+                cut = PlanCutElement.Ensure(doc, a, Guid.NewGuid());
+            }
+            double cutHeight = CutZ(cut) - 10;
+            Eq(Text(rel), "-6'-0\"", "a spot 6' under Level 1, relative to it");
+            Eq(Text(onAttached), "EL 14'-0\"", "a spot on an object attached to Level 1");
+            Eq(Text(onLevel), "EL 10'-0\"", "a spot on Level 1 itself");
+            Check(cut != Guid.Empty && cutHeight > 0, "a plan cut over Level 1");
+
+            // Level 1 raised 2' the way the Properties palette and the Levels dialog do it: Kit.Edit, no Touch (08)
+            Edit(c => LevelElement.SetElevationZ(c, a, 12));
+            Near(LevelZ(a), 12, 1e-9, "Level 1 raised to 12' in Kit.Edit");
+            Eq(Text(rel), "-8'-0\"", "...the spot relative to it follows (08)");
+            Eq(Text(onLevel), "EL 12'-0\"", "...the spot on it follows (08)");
+            Near(Bottom(attached), 12, 1e-9, "...its attached object moves up with it");
+            Eq(Text(onAttached), "EL 16'-0\"", "...and the spot on that object follows the object (08)");
+            Near(Tip(onAttached).Z, 16, 1e-6, "...to its new top");
+            Near(CutZ(cut), 12 + cutHeight, 1e-6, "...and Level 1's plan cut follows (08)");
+
+            // a level head, then a level line, dragged up in Rhino: the level moves, and what depends on it follows (09)
+            var head = LevelElement.Info(doc, doc.Objects.FindId(a)).Data.Heads.Values.First();
+            doc.Objects.Transform(head, Transform.Translation(0, 0, 3), true);
+            Run(head);
+            Near(LevelZ(a), 15, 1e-9, "a head dragged up 3' moves Level 1 to 15'");
+            Eq(Text(rel), "-11'-0\"", "...the spot relative to it follows (09)");
+            Eq(Text(onLevel), "EL 15'-0\"", "...the spot on it follows (09)");
+            Near(CutZ(cut), 15 + cutHeight, 1e-6, "...and its plan cut follows (09)");
+            var line = LevelElement.Info(doc, doc.Objects.FindId(a)).Data.Lines.Values.First();
+            doc.Objects.Transform(line, Transform.Translation(0, 0, 1), true);
+            Run(line);
+            Near(LevelZ(a), 16, 1e-9, "a level line dragged up 1' moves Level 1 to 16'");
+            Eq(Text(rel), "-12'-0\"", "...the spot relative to it follows (09)");
+            Near(CutZ(cut), 16 + cutHeight, 1e-6, "...and its plan cut follows (09)");
+
+            // Level 1 and its attached object moved up together, both selected: the object moves once, not twice (07)
+            double objectBefore = Bottom(attached);
+            doc.Objects.Transform(a, Transform.Translation(0, 0, 2), true);
+            doc.Objects.Transform(attached, Transform.Translation(0, 0, 2), true);
+            Run(a, attached);
+            Near(LevelZ(a), 18, 1e-9, "Level 1 and its attached object moved up 2' together");
+            Near(Bottom(attached), objectBefore + 2, 1e-9, "...the object moved 2', once, not again with its level (07)");
+
+            // the second relative spot set to Level 2 in the Properties palette: moving Level 2 reaches it (40)
+            var baseRow = Skunk.UI.PropertyModel.Spots(doc, ElementKind.SpotElevation, new System.Collections.Generic.List<RhinoObject> { doc.Objects.FindId(rel2) })
+                .FirstOrDefault(p => p.Name == "Relative Base");
+            int level2 = baseRow == null ? -1 : Array.IndexOf(baseRow.Choices, "Level 2");
+            Check(baseRow?.OnChoice != null && level2 >= 0, "a relative spot's Relative Base offers Level 2");
+            if (baseRow?.OnChoice != null && level2 >= 0)
+                baseRow.OnChoice(level2);
+            Eq(Text(rel2), "-16'-0\"", "...set to Level 2, at 20'");
+            Edit(c => LevelElement.SetElevationZ(c, b, 24));
+            Eq(Text(rel2), "-20'-0\"", "Level 2 raised to 24': the spot now relative to it follows (40)");
+            Eq(Text(rel), "-14'-0\"", "...while the one relative to Level 1 stays");
+
+            // a datum box around Level 1 turned in the Properties palette (Kit.Edit): the spot on Level 1 stays on it (43)
+            Guid box;
+            using (SkunkService.Suppress())
+                box = DatumBoxElement.Create(new UpdateContext(doc), LevelElement.Info(doc, doc.Objects.FindId(a)).Footprint, new[] { a });
+            var tipBefore = Tip(onLevel);
+            double turn = DatumBoxElement.Rotation(doc, DatumBoxElement.Info(doc, doc.Objects.FindId(box)).Outline) + 90;
+            Edit(c => DatumBoxElement.SetRotation(c, box, turn));
+            var turned = new PolylineCurve(LevelElement.Info(doc, doc.Objects.FindId(a)).Footprint);
+            turned.ClosestPoint(Tip(onLevel), out double t);
+            Check(Tip(onLevel).DistanceTo(tipBefore) > 1 && Tip(onLevel).DistanceTo(turned.PointAt(t)) < 1e-6,
+                  "a datum box turned 90 degrees: the spot on Level 1 moves with the level and stays on it (43)");
+
+            // a level added the way SkLevel and the Levels dialog add one (Kit.Edit): the grids in elevations reach it
+            Guid grid;
+            using (SkunkService.Suppress())
+                grid = GridElement.Create(new UpdateContext(doc), "", "E1", new Line(new Point3d(700, 0, 0), new Point3d(700, 60, 0)));
+            double margin = DatumBoxElement.Margin(doc);
+            double GridTop() => (ElementIO.Find(doc, GridElement.Info(doc, doc.Objects.FindId(grid)).Data.Heads["e1"])?.Geometry as LineCurve)?.PointAtEnd.Z ?? double.NaN;
+            Near(GridTop(), 24 + margin, 1e-6, "a grid's elevation line reaches just over the highest level, Level 2 at 24'");
+            Edit(c => LevelElement.Create(doc, "", "Level 3", 40, footprint, default, c));
+            Near(GridTop(), 40 + margin, 1e-6, "Level 3 added at 40' in Kit.Edit: the grid's elevation line reaches up to it");
+
+            // Level 1 deleted the way the Levels dialog deletes it (Kit.Edit): the spot relative to it shows its base is
+            // missing, the spot on it goes with it, and so does its plan cut, from the model and the index (20)
+            var levelData = LevelElement.Info(doc, doc.Objects.FindId(a)).Data;
+            Edit(c =>
+            {
+                LevelElement.Deleted(c, a, levelData);
+                doc.Objects.Delete(doc.Objects.FindId(a), true, true);
+                SkunkService.Register(doc, a);
+            });
+            Check(ElementIO.Find(doc, a) == null, "Level 1 deleted in Kit.Edit");
+            Check((Text(rel) ?? "").EndsWith("(?)"), "...the spot relative to it shows its base is missing (20): " + Text(rel));
+            Check(ElementIO.Find(doc, onLevel) == null, "...the spot on it goes with it");
+            Check(ElementIO.Find(doc, cut) == null, "...and so does its plan cut (20)");
+            Check(!svc.Index(doc).Cuts.Contains(cut) && !svc.Index(doc).Levels.Contains(a), "...which leave the dependency index");
+            doc.Dispose();
         }
 
         static void LayerMigrationTests()

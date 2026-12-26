@@ -39,6 +39,10 @@ namespace Skunk.Service
             public readonly HashSet<Guid> Changed = new HashSet<Guid>();
             public readonly HashSet<Guid> Added = new HashSet<Guid>();
             public readonly Dictionary<Guid, DeletedInfo> Deleted = new Dictionary<Guid, DeletedInfo>();
+            /// <summary>Handed over by edits made with events suppressed (Carry): levels changed, objects moved, levels deleted.</summary>
+            public readonly HashSet<Guid> Levels = new HashSet<Guid>();
+            public readonly HashSet<Guid> Moved = new HashSet<Guid>();
+            public readonly HashSet<Guid> LevelsDeleted = new HashSet<Guid>();
             public readonly DependencyIndex Index = new DependencyIndex();
             public bool IndexBuilt;
             public bool Full;
@@ -57,7 +61,8 @@ namespace Skunk.Service
             /// <summary>The model's geographic location as last seen (see CheckGeoLocation).</summary>
             public string GeoKey;
 
-            public bool Pending => Changed.Count > 0 || Deleted.Count > 0 || Full || Context || UnitScale != 1 || Views;
+            public bool Pending => Changed.Count > 0 || Deleted.Count > 0 || Full || Context || UnitScale != 1 || Views ||
+                                   Levels.Count > 0 || Moved.Count > 0 || LevelsDeleted.Count > 0;
         }
 
         public static SkunkService Instance { get; private set; }
@@ -85,8 +90,8 @@ namespace Skunk.Service
         {
             if (Instance != null && Instance._subscribed)
                 return Instance;
-            // another copy of Skunk.Core (e.g. loaded from the Script Editor and from the package)
-            // may be running: hand over so only one service reacts to document events
+            // another copy of the engine (a development build beside the package, a Script Editor build of 1.6.7 or
+            // older) may be running: hand over so only one service reacts to document events
             try
             {
                 var other = AppDomain.CurrentDomain.GetData(AppDomainKey);
@@ -270,6 +275,21 @@ namespace Skunk.Service
             if (doc == null)
                 return;
             State(doc).Full = true;
+        }
+
+        /// <summary>
+        /// Take over what an edit made with Skunk's events suppressed changed (Kit.Edit does this): the levels that moved,
+        /// changed outline, were created or deleted, and the objects Skunk moved with them. The next processing updates
+        /// what depends on them - spots, plan cuts, datum box heights, grid extents - as it would after Rhino's events.
+        /// </summary>
+        public void Carry(RhinoDoc doc, UpdateContext ctx)
+        {
+            if (doc == null || ctx == null)
+                return;
+            var st = State(doc);
+            st.Levels.UnionWith(ctx.LevelsChanged);
+            st.Moved.UnionWith(ctx.Moved);
+            st.LevelsDeleted.UnionWith(ctx.LevelsDeleted);
         }
 
         /// <summary>Mark objects as changed (e.g. after an edit made with events suppressed).</summary>
@@ -674,6 +694,9 @@ namespace Skunk.Service
             var changed = new HashSet<Guid>(st.Changed);
             var added = new HashSet<Guid>(st.Added);
             var deleted = new Dictionary<Guid, DeletedInfo>(st.Deleted);
+            var carriedLevels = new HashSet<Guid>(st.Levels);
+            var carriedMoved = new HashSet<Guid>(st.Moved);
+            var goneLevels = new HashSet<Guid>(st.LevelsDeleted);
             bool full = st.Full;
             bool context = st.Context;
             bool views = st.Views;
@@ -681,6 +704,9 @@ namespace Skunk.Service
             st.Changed.Clear();
             st.Added.Clear();
             st.Deleted.Clear();
+            st.Levels.Clear();
+            st.Moved.Clear();
+            st.LevelsDeleted.Clear();
             st.Full = false;
             st.Context = false;
             double unitScale = st.UnitScale;
@@ -733,6 +759,8 @@ namespace Skunk.Service
                 bool siteChanged = SiteSync.Run(doc, changed, st.SiteSignature, out var _);
                 var ctx = new UpdateContext(doc);
                 ctx.Added.UnionWith(added);
+                ctx.UserEdited.UnionWith(changed);
+                ctx.Moved.UnionWith(carriedMoved);
                 bool everything = full || context || siteChanged;
 
                 // models from earlier builds get their "Skunk" layer as "__Annotations__" (once), models from 1.4.1 and
@@ -808,6 +836,9 @@ namespace Skunk.Service
                         case ElementKind.GridElevation: bubbles.Add(o); break;
                     }
                 }
+                // levels an edit with events suppressed changed, created or deleted (Kit.Edit: dialogs, the panel, SkLevel)
+                levels.UnionWith(carriedLevels.Where(id => ElementIO.Find(doc, id) != null));
+                levelWork |= goneLevels.Count > 0;
                 if (everything)
                 {
                     levels.UnionWith(st.Index.Levels);
@@ -837,9 +868,6 @@ namespace Skunk.Service
                     if (live != null)
                         LevelElement.LineEdited(ctx, live);
                 }
-                var levelZBefore = new Dictionary<Guid, double>();
-                foreach (var id in levels)
-                    levelZBefore[id] = ctx.LevelZ(id);
                 foreach (var id in levels)
                 {
                     var o = ElementIO.Find(doc, id);
@@ -850,6 +878,10 @@ namespace Skunk.Service
                 if (levelWork)
                     foreach (var id in st.Index.Boxes.ToList())
                         DatumBoxElement.Fit(ctx, id);
+                // levels moved on the way - a head or level line dragged, a datum box turned - and levels deleted: what
+                // depends on them follows below like it does for levels the user moved
+                levels.UnionWith(ctx.LevelsChanged.Where(id => ElementIO.Find(doc, id) != null));
+                goneLevels.UnionWith(ctx.LevelsDeleted);
 
                 // 1b. grids, after the boxes that set their ends: bubble edits, then grid edits; every grid when a level
                 // or a box changed, since grids in elevations reach from the lowest level to the highest
@@ -891,7 +923,7 @@ namespace Skunk.Service
                 foreach (var id in ctx.Moved)
                     foreach (var s in st.Index.SpotsOn(id))
                         Want(s, UpdateReason.Host);
-                foreach (var id in levels)
+                foreach (var id in levels.Concat(goneLevels))
                 {
                     foreach (var s in st.Index.RelativeTo(id))
                         Want(s, UpdateReason.Context);
@@ -926,11 +958,15 @@ namespace Skunk.Service
                 {
                     var o = ElementIO.Find(doc, id);
                     var d = o == null ? null : ElementIO.Read<PlanCutData>(o);
-                    if (d != null && (everything || levels.Contains(d.Level) || changed.Contains(id)))
+                    if (d != null && (everything || levels.Contains(d.Level) || goneLevels.Contains(d.Level) || changed.Contains(id)))
                         PlanCutElement.Update(ctx, o);
+                    if (ElementIO.Find(doc, id) == null)
+                        st.Index.Remove(id);
                 }
 
                 // 4. index entries for everything Skunk touched
+                foreach (var id in goneLevels)
+                    st.Index.Remove(id);
                 foreach (var id in spots.Keys)
                     st.Index.Refresh(doc, id);
                 foreach (var id in levels)
@@ -958,6 +994,9 @@ namespace Skunk.Service
                 st.Changed.Clear();
                 st.Added.Clear();
                 st.Deleted.Clear();
+                st.Levels.Clear();
+                st.Moved.Clear();
+                st.LevelsDeleted.Clear();
             }
             if (modified > 0)
                 doc.Views.Redraw();

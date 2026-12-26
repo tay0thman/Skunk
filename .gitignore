@@ -13,8 +13,6 @@ Thumbs.db
 
 # Build products are distributed through GitHub Releases
 /dist/
-/ScriptEditor/build
-/ScriptEditor/shared/
 **/[Bb]in/
 **/[Oo]bj/
 *.dll

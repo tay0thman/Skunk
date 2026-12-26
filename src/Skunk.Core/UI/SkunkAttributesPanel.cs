@@ -32,7 +32,7 @@ namespace Skunk.UI
         /// <summary>Rhino's id for the panel (fixed: Rhino keeps where it is docked under it).</summary>
         public static Guid PanelId => typeof(SkunkAttributesPanel).GUID;
 
-        /// <summary>The tab icons embedded in Skunk.Core (tools/gen_project.py renders them from the SkProperties icon).</summary>
+        /// <summary>The tab icons compiled into the plug-in (tools/gen_project.py renders them from the SkProperties icon).</summary>
         public const string IconLight = "Skunk.Core.Resources.SkunkAttributes.light.ico";
         public const string IconDark = "Skunk.Core.Resources.SkunkAttributes.dark.ico";
 
@@ -54,9 +54,8 @@ namespace Skunk.UI
         RhinoDoc _doc;
 
         /// <summary>
-        /// Register the panel with Rhino, once a session: the compiled plug-in from its OnLoad (passing itself), the
-        /// Script Editor channel with the first Skunk command (its plug-in found by id). False when Skunk's plug-in is
-        /// not loaded.
+        /// Register the panel with Rhino, once a session: the plug-in from its OnLoad, passing itself (without it, the
+        /// plug-in is found by id). False when Skunk's plug-in is not loaded.
         /// </summary>
         public static bool Register(PlugIn plugIn = null)
         {

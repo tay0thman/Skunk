@@ -5,43 +5,39 @@ is built the way it is.
 
 ## 1. Shape of the project
 
-The command list lives in the Script Editor project (`ScriptEditor/Skunk.rhproj`). Each command is a
-one-line C# script calling `Skunk.SkunkEntry.<Command>(doc, mode, command)` in
-`shared/Skunk.Core.dll`. The DLL is a project resource, so Rhino adds it as a compile reference for
-every script and ships it in the package's `shared/` folder.
+Skunk is one compiled Rhino plug-in. `src/Skunk` builds `Skunk.rhp` from the engine's sources (`src/Skunk.Core`), the
+plug-in class and one small command class per command, `Commands.g.cs`, which `tools/gen_project.py` writes from
+`tools/commands.json`. Each class calls `Skunk.SkunkEntry.<Command>(doc, mode)`. `src/Skunk.Core` also builds on its own,
+as the library the tests reference.
 
-This is the same shape as the FileIO project, and it is the only shape that works for Skunk.
-Elements must be updated by **one** event service that outlives every command, and every command
-must see the same types. Separate scripts each holding their own copy of the classes would each
-subscribe to document events.
+`PlugInLoadTime.AtStartup`: `OnLoad` registers the panel and starts the event service on Rhino's first idle, so elements
+are live from the moment Rhino is up. Elements must be updated by **one** event service that outlives every command,
+and every command must see the same types; one assembly gives both.
 
-If two copies of `Skunk.Core.dll` load (for example one from the Script Editor and one from the
-installed package), `SkunkService.Ensure()` hands over: it finds the running service through
-`AppDomain` data and shuts it down, so only one service ever reacts to document events. The
-Skunk Attributes panel listens to Rhino's own events and does not depend on which copy is active.
+**Ids.** The plug-in id and every command id are written out in `tools/commands.json` and never change: Rhino keeps the
+plug-in's registry entry, the user's aliases and the toolbar's place by them. They are the ids of the Script Editor
+builds, so 1.7.0 takes over an installed 1.6.7.
+
+**Until 1.6.7** the published package was a Rhino Script Editor build (`ScriptEditor/`, now only in Git history): 29 one-line C#
+scripts calling a shared `Skunk.Core.dll`. A Script Editor plug-in loads when one of its commands first runs, so elements
+were not live until then, and the first command also waited for the C# script engine. The compiled plug-in existed
+beside it as a second channel with the same ids. 1.7.0 made it the only one: Rhino's registry entry for Skunk goes from
+load "when needed" to "at start-up" the first time the new version loads.
+
+`SkunkService.Ensure()` still hands over when a second copy of Skunk is in the session (a development build beside the
+package): it finds the running service through `AppDomain` data and shuts it down, so only one ever reacts to document
+events.
 
 **The Skunk Attributes panel.** `SkunkAttributesPanel` is a Rhino panel (an Eto `Panel` with a fixed
 `GuidAttribute`, `766a1bbd-ba43-5642-9313-4be87be9acaf`, implementing `Rhino.UI.IPanel`, `PanelType.System`: one
 panel reused for every model), so it docks, tabs and floats like Rhino's own and Rhino keeps where it was.
 `SkunkAttributesPanel.Register` calls `Panels.RegisterPanel(plugIn, type, "Skunk Attributes", assembly,
-iconResourceId, PanelType.System)` once a session: the compiled plug-in from its `OnLoad` (passing itself), the
-Script Editor channel with the first Skunk command (`PlugIn.Find` with Skunk's id gives the generated plug-in; the
-`_Skunk` startup command makes that happen at start-up). Its tab icon is the SkProperties button icon,
+iconResourceId, PanelType.System)` once a session, from the plug-in's `OnLoad`. Its tab icon is the SkProperties button icon,
 rendered by `tools/gen_project.py` (`panel_icons`) into multi-size `.ico` files in `src/Skunk.Core/Resources`
 and embedded in Skunk.Core; the dark one when Rhino runs dark. Rhino's events are hooked once a session and
 routed to the panel Rhino made last; the panel reloads on idle while shown (`PanelShown` / `PanelHidden`),
 never under the user's cursor while they type. `SkProperties` opens it (`Panels.OpenPanel`) or closes it when
 its tab is in front.
-
-**Two channels.** A plug-in built by the Script Editor uses the default load time ("when needed"), so
-its event service starts with the first Skunk command of a session (or with the `Skunk` startup
-command). `src/Skunk` compiles the same sources into `Skunk.rhp` with `PlugInLoadTime.AtStartup`; its
-`OnLoad` starts the service on Rhino's first idle, so elements are live from start-up. Its command
-classes are generated from `tools/commands.json` with the rhproj's command ids, and it shares the
-rhproj's plug-in id: Rhino refuses to load a second plug-in with the same id, so the two channels
-cannot both be active (and cannot both define the same command names). Both compile against
-RhinoCommon 9.0.26300 from NuGet, the oldest Rhino 9 they load in; the version comes from the
-rhproj through the generated `src/Version.props`.
 
 **The toolbar file.** Rhino 9 opens the toolbar files named in its window layout
 (`settings\Scheme__Default\containers.xml`, `<files>`) at start-up, before it builds the toolbar containers, and
@@ -52,8 +48,7 @@ kept a copy in the package folder (`packages\9.0\Skunk\Skunk.rui`, beside Yak's 
 package still carried its own `Skunk.rui`, and the Script Editor's packaging gave both copies one file id
 (`d4a72693`), so when Skunk loaded, Rhino took the package's file in place of the copy, `CheckOnce` closed it -
 taking the toolbar out of the user's own container (they dock it as a tab in "VRay All") - and opened the copy,
-which Rhino showed floating, at every start. Since 1.6.6 no package carries a toolbar file (gen_project drops
-the rhproj's `ruiPath`; the compiled channel packs none): `ScriptEditor/Skunk.rui` is embedded in the engine
+which Rhino showed floating, at every start. Since 1.6.6 no package carries a toolbar file: `src/Skunk.Core/Resources/Skunk.rui` is embedded in the plug-in
 (`Skunk.Core.Resources.Skunk.rui`, also in Skunk.csproj) and `SkunkToolbar.Ensure` writes it to the package
 folder (beside the plug-in in a development build) when it is missing or its buttons changed - judged by the
 sorted macros and texts (`Buttons`, hashed into `Skunk.rui.version`), so Rhino's own re-save of the file does not
@@ -322,7 +317,10 @@ Skunk's own shared coordinates then match the model's everywhere.
 ## 6. Tests
 
 `src/tests/SkunkCheck` is a headless Rhino 9 console:
-- default: 544 checks (see README)
+- it runs on the .NET Rhino uses (.NET 10 with Windows Desktop, by `RollForward`) and loads `System\netcore\RhinoCommon.dll`;
+  `System\RhinoCommon.dll` is the .NET Framework build. On plain .NET 8 Rhino's own build ends the process with exit
+  code 3 and no message
+- default: 694 checks (see README)
 - `print`: 26 checks of what layout details print (grid bubbles, level heads) at three detail scales in a
   feet and a millimetre model, measured with Rhino's own detail scale; a run of its own because headless
   Rhino finds a detail's scale only in the first model with layouts
@@ -331,11 +329,9 @@ Skunk's own shared coordinates then match the model's everywhere.
 - `rui <file>`: Rhino parses the toolbar, and the `Skunk` command finds its group by id
 - `site <file>`: reads a pasted console output (for example from `src/tests/snippet_standin.py`, which
   runs the coordinate snippet as written against a stand-in for the BIM API) and applies it
-- `rhproj <file> package`: Rhino's project API loads the project and runs the Script Editor package
-  build; needs the .NET 10 runtime via `DOTNET_ROLL_FORWARD=LatestMajor`.
-- `plugin dist\Skunk.rhp ScriptEditor\Skunk.rhproj`: the compiled plug-in by reflection only (never
-  loaded as a Rhino plug-in, so nothing is registered): id, version, start-up load time, the 24
-  commands and their ids against the rhproj, embedded icon and the Skunk Attributes panel's tab icons, toolbar file alongside.
+- `plugin dist\Skunk.rhp tools\commands.json`: the plug-in by reflection only (never loaded as a Rhino plug-in, so
+  nothing is registered): id, version, one self-contained file, start-up load time, the 29 commands and their ids,
+  embedded icon, toolbar, About logo and the Skunk Attributes panel's tab icons.
 
 `src/tests/DiagramPreview` draws the SkGridBubbles diagram into PNG files with the dialog's own code
 (`GridBubblesDialog.SavePicture`), using Rhino's Eto and its WPF platform outside Rhino: headless Rhino has
@@ -344,7 +340,3 @@ no Eto platform.
 Rhino raises no object events for headless documents, so the tests call `SkunkService.Touch` +
 `ProcessNow`, the same processing the events drive. The live wiring, dialogs and prompts need an
 interactive Rhino.
-
-The RhinoCode runtime probe (running a script that references the shared DLL) ends silently in
-headless mode, as the FileIO notes also report, so scripts are proven by compiling their bodies
-against the engine (`ScriptsCheck.g.cs`) and, in the end, by Build & Load.

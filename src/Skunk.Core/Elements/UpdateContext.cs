@@ -38,6 +38,12 @@ namespace Skunk.Elements
         public readonly HashSet<Guid> Moved = new HashSet<Guid>();
         /// <summary>Objects added in this batch (copies / pastes): a copied spot re-hosts on a copied host.</summary>
         public readonly HashSet<Guid> Added = new HashSet<Guid>();
+        /// <summary>Objects the user changed in this batch (Rhino's events): a level moved together with them does not move them again.</summary>
+        public readonly HashSet<Guid> UserEdited = new HashSet<Guid>();
+        /// <summary>Levels whose height or outline changed in this batch: spots relative to them or on them, and their plan cuts, follow.</summary>
+        public readonly HashSet<Guid> LevelsChanged = new HashSet<Guid>();
+        /// <summary>Levels deleted in this batch: spots relative to them show the missing base, and their plan cuts go.</summary>
+        public readonly HashSet<Guid> LevelsDeleted = new HashSet<Guid>();
         /// <summary>Objects Skunk modified in this batch.</summary>
         public int Modified;
 

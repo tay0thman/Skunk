@@ -20,17 +20,16 @@ namespace Skunk.Commands
     internal static class Kit
     {
         /// <summary>Run a command body with the service started and errors reported on the command line.</summary>
-        public static Result Run(object doc, object mode, string name, Func<RhinoDoc, RunMode, Result> body)
+        public static Result Run(RhinoDoc doc, RunMode mode, string name, Func<RhinoDoc, RunMode, Result> body)
         {
-            var d = doc as RhinoDoc ?? RhinoDoc.ActiveDoc;
-            var m = mode is RunMode rm ? rm : RunMode.Interactive;
+            var d = doc ?? RhinoDoc.ActiveDoc;
             if (d == null)
                 return Result.Failure;
             try
             {
                 SkunkService.Ensure();
                 ToolbarAfterUpdate();
-                return body(d, m);
+                return body(d, mode);
             }
             catch (OperationCanceledException)
             {
@@ -44,13 +43,13 @@ namespace Skunk.Commands
         }
 
         /// <summary>
-        /// Once per session, with the first Skunk command: the toolbar kept in the package folder, where package updates
-        /// leave it (and opened when no toolbar file holds it).
+        /// Once per session: the toolbar kept in the package folder, where package updates leave it (and opened when no
+        /// toolbar file holds it), and the panel. The plug-in does both when Rhino starts; this covers a command that runs
+        /// before Rhino's first idle (a startup command).
         /// </summary>
         static void ToolbarAfterUpdate()
         {
             UI.SkunkToolbar.CheckOnce();
-            // the Skunk Attributes panel: registered once a session, so Rhino can dock it and bring it back where it was
             UI.SkunkAttributesPanel.Register();
         }
 
@@ -154,7 +153,11 @@ namespace Skunk.Commands
             }
         }
 
-        /// <summary>Run an edit inside an undo record with Skunk's own events suppressed, then process dependents.</summary>
+        /// <summary>
+        /// Run an edit inside an undo record with Skunk's own events suppressed, then process dependents: the levels the
+        /// edit moved, created or deleted and the objects it moved are handed to the service (the events that would have
+        /// told it are suppressed). Elements the edit creates still need <see cref="SkunkService.Register"/>.
+        /// </summary>
         public static void Edit(RhinoDoc doc, string description, Action<UpdateContext> edit, bool contextChanged = false)
         {
             bool own = !doc.UndoRecordingIsActive;
@@ -165,6 +168,7 @@ namespace Skunk.Commands
                 {
                     var ctx = new UpdateContext(doc);
                     edit(ctx);
+                    SkunkService.Instance?.Carry(doc, ctx);
                 }
                 if (contextChanged)
                     SkunkService.Instance?.ContextChanged(doc);

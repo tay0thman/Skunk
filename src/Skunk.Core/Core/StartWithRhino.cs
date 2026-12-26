@@ -55,10 +55,10 @@ namespace Skunk.Core
     }
 
     /// <summary>
-    /// Start Skunk with Rhino: the Skunk command in Rhino's startup command list. Skunk then loads when Rhino starts:
-    /// live updates from the first moment, and its toolbar opened from wherever the newest Skunk package is (after a
-    /// package update Rhino still names the old version's toolbar file until Skunk loads). Other startup commands stay
-    /// exactly as they are.
+    /// The Skunk command in Rhino's startup command list. Up to 1.6.7 Skunk was a Script Editor plug-in that loaded with
+    /// its first command, and SkSettings put the command there to load it with Rhino. The compiled plug-in loads with Rhino
+    /// by itself, so SkSettings only offers to take the command out again where it is still in the list. Other startup
+    /// commands stay exactly as they are.
     /// </summary>
     public static class StartWithRhino
     {

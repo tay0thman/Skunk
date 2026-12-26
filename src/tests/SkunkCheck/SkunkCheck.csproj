@@ -5,12 +5,10 @@
     the user's Rhino. Needs Rhino 9 installed and licensed on this machine.
 
       dotnet build src\tests\SkunkCheck -c Release -o "%LOCALAPPDATA%\Skunk-build\SkunkCheck"
-      "%LOCALAPPDATA%\Skunk-build\SkunkCheck\SkunkCheck.exe"                          (all engine checks, .NET 8)
+      "%LOCALAPPDATA%\Skunk-build\SkunkCheck\SkunkCheck.exe"                          (all engine checks)
 
-    Script Editor project check (load + Script Editor package build + RhinoCode probes). RhinoCode
-    only loads on .NET 10, so run the same build on the .NET 10 runtime:
-      set DOTNET_ROLL_FORWARD=LatestMajor
-      dotnet "%LOCALAPPDATA%\Skunk-build\SkunkCheck\SkunkCheck.dll" rhproj ScriptEditor\Skunk.rhproj package
+    The built plug-in, by reflection (id, version, load time, commands and their ids, resources):
+      "%LOCALAPPDATA%\Skunk-build\SkunkCheck\SkunkCheck.exe" plugin dist\Skunk.rhp tools\commands.json
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -19,9 +17,13 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
+    <!-- Rhino 9 runs on .NET 10 with Windows Desktop. On plain .NET 8 its RhinoCommon (System\netcore) ends the
+         process with exit code 3 and no message. -->
+    <RollForward>LatestMajor</RollForward>
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <ProjectReference Include="..\..\Skunk.Core\Skunk.Core.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseLocalRhino)' == 'true'">

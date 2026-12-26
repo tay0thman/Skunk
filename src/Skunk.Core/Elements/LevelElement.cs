@@ -153,10 +153,13 @@ namespace Skunk.Elements
 
         // ---- create -----------------------------------------------------------------------------
 
-        /// <summary>Add a level; with a datum box it joins that box (and takes its outline).</summary>
-        public static Guid Create(RhinoDoc doc, string typeName, string name, double z, Polyline footprint, Guid box = default)
+        /// <summary>
+        /// Add a level; with a datum box it joins that box (and takes its outline). Pass the edit's context (Kit.Edit) so
+        /// what depends on the levels - datum box heights, grid extents - follows the new one.
+        /// </summary>
+        public static Guid Create(RhinoDoc doc, string typeName, string name, double z, Polyline footprint, Guid box = default, UpdateContext ctx = null)
         {
-            var ctx = new UpdateContext(doc);
+            ctx = ctx ?? new UpdateContext(doc);
             var type = ctx.Types.Find<LevelType>(typeName);
             if (box != Guid.Empty && DatumBoxElement.TryOutline(doc, box, out var outline))
                 footprint = outline;
@@ -200,6 +203,7 @@ namespace Skunk.Elements
 
             double z = DecideZ(pl, data.Z, ctx.Tol);
             double zBefore = data.Z;
+            var outlineBefore = ElementIO.Unflatten(data.Points);
             var normalized = Normalize(pl, z);
 
             // a level in a datum box takes the box's outline; a level whose own outline changed (a head dragged
@@ -249,6 +253,10 @@ namespace Skunk.Elements
             // elevation change moves the objects attached to the level (hosted elements follow)
             if (!isCopy && !double.IsNaN(data.Z) && Math.Abs(z - data.Z) > ctx.Tol)
                 MoveAttached(ctx, obj.Id, z - data.Z);
+            // moved up or down, or new extents: spots relative to the level or on it, and its plan cut, follow
+            if (double.IsNaN(zBefore) || Math.Abs(z - zBefore) > ctx.Tol || outlineBefore.Count < 2 ||
+                !SamePolyline(new Polyline(outlineBefore), normalized, ctx.Tol))
+                ctx.LevelsChanged.Add(obj.Id);
             data.Z = z;
             data.Points = ElementIO.Flatten(normalized);
             ctx.ForgetLevel(obj.Id);
@@ -567,6 +575,7 @@ namespace Skunk.Elements
         /// <summary>The level was deleted: delete its heads, its level lines and its named CPlane.</summary>
         public static void Deleted(UpdateContext ctx, Guid levelId, LevelData data)
         {
+            ctx.LevelsDeleted.Add(levelId);
             if (data == null)
                 return;
             foreach (var id in data.Heads.Values.Concat(data.Lines.Values).ToList())
@@ -927,7 +936,8 @@ namespace Skunk.Elements
             var xf = Transform.Translation(0, 0, dz);
             foreach (var o in Attached(ctx.Doc, levelId))
             {
-                if (o.IsDeleted || ElementIO.KindOf(o) == ElementKind.Level)
+                // an object the user moved along with its level (both selected) has moved already
+                if (o.IsDeleted || ElementIO.KindOf(o) == ElementKind.Level || ctx.UserEdited.Contains(o.Id))
                     continue;
                 if (ctx.Doc.Objects.Transform(o.Id, xf, true) != Guid.Empty)
                 {
